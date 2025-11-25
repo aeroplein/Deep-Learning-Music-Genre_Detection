@@ -13,6 +13,8 @@ __pycache__/
 *.m4a
 
 /genres
+
 *.pt
 *.pth
 *.h5
+/.idea
