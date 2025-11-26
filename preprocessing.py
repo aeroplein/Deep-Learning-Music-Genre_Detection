@@ -1,4 +1,6 @@
 import os
+
+import librosa
 import numpy as np
 import h5py
 import warnings
@@ -65,12 +67,106 @@ class GTZANPreprocessor:
 
         """
         bir segmentte kaç veri noktası var (sample) 22050*3 =66150
+        bilgisayar 3 snlik sesi zaman olarak değil de sayı dizisi olarak tutuyor gibi düşün.
         """
         self.samples_per_segment = int(segment_duration*sample_rate) # saniyede gelen sample sayısı ve
         # sampleın durationı
         self.num_segments= int(DURATION_SEC/segment_duration)
         # mfcc matrisinin genişliği ka. olacak
         # bu hdf5 dosyasında yer ayırmak için lazim
+        """
+        sesi matrise çevircez mfcc. matris yüksekliği 40, genişliği hop_length belirler.
+        genişlik yani frame sayısı = toplam nokta sayısı 66k/adım aralığı 
+        matrisin sütun sayısını hesapladık yani.
+        """
         self.expected_mfcc_frames = 1 + (self.samples_per_segment//hop_length)
 
+        # bunlar istatistik tutmak için sayaç
+        self.stats = {
+            'processed': 0,
+            'skipped': 0,
+            'errors': 0
+        }
 
+    def dataset_path_validation(self) ->bool:
+        if not self.dataset_path.exists():
+            logger.error(f"Dataset path not found: {self.datapath_path}")
+            return False
+
+        genres = [d for d in self.dataset_path.iterdir() if d.is_dir()]
+        if not genres:
+            logger.error("No folders found for genre in dataset path.")
+            return False
+
+        logger.info(f"Found {len(genres)} genre folders.")
+        return True
+
+    def _get_audio_files(self, genre_path: Path) -> List[Path]:
+        """
+        gets the audio files in the given genre path.
+        :param genre_path: genre paths
+        :return: returns the audio files
+        """
+        return [f for f in genre_path.iterdir() if f.suffix.lower() in VALID_EXTENSIONS]
+
+    def load_audio_files(self, file_path: Path) -> Tuple[np.ndarray, bool]:
+        """
+
+        :param file_path: the file path we are going to work with.
+        :return: a tuple with np array and boolean. the array is the sound data, bool for whether it is successul or not.
+        """
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                # signal ses verimiz.
+                # load bize bir tuple döner. ilk eleman ses verisi, ikincisi de sample rate. o yüzden sadece veriyi
+                # almak için saöple rate'i aldığımız kısmı kesiyoıruz.
+                #librosa şu şekilde döner: (ses_verisi, hız)
+                signal, _ = librosa.load(file_path, sr=self.sample_rate, mono=True) # mono ayarı tek kanaldan gelir.
+                # bütün sesler tek kanaldan gelir. stereo iki kanaldan verirç 2 satırlı bir liste olarak döner. matris gibi.
+
+            expected_samples_in_a_song = self.sample_rate * DURATION_SEC # bir şarkıda kaç sample noktasu var
+            if len(signal) < expected_samples_in_a_song * 0.95: # we have 5% tolerance. if we somehow lost the 5% of
+                # the song file, we can tolerate it. len(signal) how many points in a song.
+                logger.warning(f"File too short: {file_path.name}")
+                return None, False
+            return signal, True
+
+        except Exception as e:
+            logger.error(f"Failed to load {file_path.name}: {str(e)}")
+        return None, False
+
+    def mfcc(self, segment: np.ndarray) -> np.ndarray:
+        mfcc = librosa.feature.mfcc(
+            y=segment, # which segment we are gonna process
+            sr = self.sample_rate, # which rate: 22050
+            n_mfcc=self.n_mfcc, # how many features we are going to take into account
+            hop_length = self.hop_length
+        ) # we are going to have an output like (40, 129) or (40, 130) matrix.
+        if mfcc.shape[1] != self.expected_mfcc_frames:
+            mfcc = librosa.util.fix_length(mfcc, size=self.expected_mfcc_frames, axis=1) # padding, adds the seconds lacking
+            # cropping, crops the
+            # 1.eksen çünkü zaman ekseni üzerinde oynamak istiyoruz.
+        return mfcc
+
+    def process_file(self, file_path: Path, label: int) -> Tuple[List[np.ndarray], List[int]]:
+        signal, success = self.load_audio_files(file_path)
+        if not success:
+            self.stats['errors'] +=1 # hata sayacını arttır.
+            return [],[]
+        mfccs = []
+        labels = []
+
+        for s in range(self.num_segments):
+            start = s* self.samples_per_segment
+            end = start + self.samples_per_segment
+            segment = signal[start:end]
+
+            if len(segment) < self.samples_per_segment:
+                self.stats['skipped'] += 1
+                continue
+
+            mfcc = self.extract_mfcc(segment)
+            mfccs.append(mfcc)
+            labels.append['processed'] += 1
+            return mfccs, labels

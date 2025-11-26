@@ -18,3 +18,4 @@ __pycache__/
 *.pth
 *.h5
 /.idea
+/grasp.docx
