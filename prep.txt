@@ -1,0 +1,7 @@
+veri:
+diskten .wav dosyasını alacak. okuyacak.
+2. sample rate 22k ile yükler.
+3. dosyayı 3 sn parçalara böl.
+4. her parça için n  fft ve hop length kullanarak freakans analizi yap.
+5. çıkan sonuçtan n mfcc 40 özellik çıkar.
+6. bu özellikleri hdf5 dosyasına kaydet.
