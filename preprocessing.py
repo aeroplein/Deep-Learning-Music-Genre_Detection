@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Tuple, List
 from tqdm import tqdm
 import logging
+import math
 
 logging.basicConfig(
     level=logging.INFO,
@@ -57,7 +58,7 @@ class GTZANPreprocessor:
     def __init__(self, dataset_path:str, hdf5_path:str, sample_rate: int = 22050,
                  segment_duration: int=3, n_mfcc: int=40, n_fft: int =2048, hop_length:int = 512
                  ):
-        self.datapath_path = Path(dataset_path)
+        self.dataset_path = Path(dataset_path)
         self.hdf5_path = Path(hdf5_path)
         self.sample_rate = sample_rate
         self.segment_duration = segment_duration
@@ -79,7 +80,7 @@ class GTZANPreprocessor:
         genişlik yani frame sayısı = toplam nokta sayısı 66k/adım aralığı 
         matrisin sütun sayısını hesapladık yani.
         """
-        self.expected_mfcc_frames = 1 + (self.samples_per_segment//hop_length)
+        self.expected_mfcc_frames = 1 + math.floor((self.samples_per_segment-self.n_fft)/self.hop_length)
 
         # bunlar istatistik tutmak için sayaç
         self.stats = {
@@ -89,8 +90,12 @@ class GTZANPreprocessor:
         }
 
     def dataset_path_validation(self) ->bool:
+        """
+
+        :return:
+        """
         if not self.dataset_path.exists():
-            logger.error(f"Dataset path not found: {self.datapath_path}")
+            logger.error(f"Dataset path not found: {self.dataset_path}")
             return False
 
         genres = [d for d in self.dataset_path.iterdir() if d.is_dir()]
@@ -130,13 +135,19 @@ class GTZANPreprocessor:
                 # the song file, we can tolerate it. len(signal) how many points in a song.
                 logger.warning(f"File too short: {file_path.name}")
                 return None, False
+
             return signal, True
 
         except Exception as e:
             logger.error(f"Failed to load {file_path.name}: {str(e)}")
-        return None, False
+            return None, False
 
     def mfcc(self, segment: np.ndarray) -> np.ndarray:
+        """
+
+        :param segment:
+        :return:
+        """
         mfcc = librosa.feature.mfcc(
             y=segment, # which segment we are gonna process
             sr = self.sample_rate, # which rate: 22050
@@ -150,6 +161,12 @@ class GTZANPreprocessor:
         return mfcc
 
     def process_file(self, file_path: Path, label: int) -> Tuple[List[np.ndarray], List[int]]:
+        """
+
+        :param file_path:
+        :param label:
+        :return:
+        """
         signal, success = self.load_audio_files(file_path)
         if not success:
             self.stats['errors'] +=1 # hata sayacını arttır.
@@ -166,7 +183,57 @@ class GTZANPreprocessor:
                 self.stats['skipped'] += 1
                 continue
 
-            mfcc = self.extract_mfcc(segment)
+            mfcc = self.mfcc(segment)
             mfccs.append(mfcc)
-            labels.append['processed'] += 1
-            return mfccs, labels
+            labels.append(label)
+            self.stats['processed'] += 1
+        return mfccs, labels
+
+    def write_batch_to_hdf5(self, f: h5py.File, mfccs : List[np.ndarray],
+                            labels: List[int]
+                            ):
+
+        """
+
+        :param f:
+        :param mfccs:
+        :param labels:
+        :return:
+        """
+
+        if not mfccs: # eğer gelen segment listesi boşsa fonksiyon hiçbir şey yapmaz.
+            return
+
+        """
+        Datasetleri çekiyoruz.
+        """
+        X = f['X_mfcc']
+        y = f['y_labels']
+
+        batch_size = len(mfccs) # ekleyeceğimiz yeni veri sayısı
+        current_size = X.shape[0]  # diskte kayıtlı veri sayısı
+        new_size = current_size + batch_size # işlem sonrası toplam satır sayısı
+
+        """
+        diske yazacağımız verinin hangi indexten başlayıp hangi indekste biteceğini 
+        hesaplamak için matematiksel hazırlık yapıyoruz. Her seferinde yeni veri ekleyeceğimiz için resize ile 
+        büyütüyoruz. Satır sayısını büyütüyoruz. Her satır bir mfcc segmenti.
+        """
+
+        X.resize(new_size, axis=0)
+        y.resize(new_size, axis=0)
+
+        # yeni segmentleri ve etiketleri diske yazıyoruz. current_size:new_size hangi satırlara yazacağımızı belirliyor.
+        # mevcuyt veriden sonra ekle.
+
+        X[current_size:new_size] = np.array(mfccs)
+        y[current_size:new_size] = np.array(labels)
+
+    def process_dataset(self):
+        if not self.validate_dataset_path():
+            return
+
+        logger.info("Starting dataset preprocessing...")
+        logger.info(f"Samples per segment: {self.samples_per_segment}")
+        logger.info(f"Expected MFCC frames per segment: {self.expected_mfcc_frames}")
+        logger.info(f"Segments per file: {self.num_segments}")
