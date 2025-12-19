@@ -13,13 +13,9 @@ import math
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(levelname)s - %(message)s'
-    # asctime logun atıldığı zaman,
-    # levelname log seviyesinin adı, INFO, ERROR, WARNING
-    # message bizim yazdığımız mesaj: server started gibi.
 )
-logger = logging.getLogger(__name__)  # bu dosyaya özel bir logger oluşur, logger'ın adı bu dosyanın adı olsun.
-# böylece logların hangi dosyadan geldiğini biliriz.
-# her dosya farklı logger kullanır. utils, main, handlers.auth gibi
+logger = logging.getLogger(__name__)
+# her dosya farklı logger kullanacak. utils, main, handlers.auth gibi mesela.
 
 """
 pathlib modülü ve iterdir() metodu bize belirtilen bir klasörün içindeki tğm dosyaları ve alt klasörleeri getirir.
@@ -124,14 +120,10 @@ class GTZANPreprocessor:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                # signal ses verimiz.
-                # load bize bir tuple döner. ilk eleman ses verisi, ikincisi de sample rate. o yüzden sadece veriyi
-                # almak için saöple rate'i aldığımız kısmı kesiyoıruz.
-                #librosa şu şekilde döner: (ses_verisi, hız)
                 signal, _ = librosa.load(file_path, sr=self.sample_rate, mono=True)  # mono ayarı tek kanaldan gelir.
                 # bütün sesler tek kanaldan gelir. stereo iki kanaldan verirç 2 satırlı bir liste olarak döner. matris gibi.
 
-            expected_samples_in_a_song = self.sample_rate * DURATION_SEC  # bir şarkıda kaç sample noktasu var
+            expected_samples_in_a_song = self.sample_rate * DURATION_SEC  # bir şarkıda kaç sample noktası var
             if len(signal) < expected_samples_in_a_song * 0.95:  # we have 5% tolerance. if we somehow lost the 5% of
                 # the song file, we can tolerate it. len(signal) how many points in a song.
                 logger.warning(f"File too short: {file_path.name}")
@@ -270,7 +262,7 @@ class GTZANPreprocessor:
                 compression_opts=4
             )
 
-        # enumerate ile hem döngü döner hem de numaralandırma yapılır. olmasaydı elle counter yapıp saymamız gerekirdi.
+            # enumerate ile hem döngü döner hem de numaralandırma yapılır. olmasaydı elle counter yapıp saymamız gerekirdi.
             for label, genre in enumerate(genres):
                 genre_path = self.dataset_path / genre
                 audio_files = self._get_audio_files(genre_path)
@@ -304,9 +296,9 @@ class GTZANPreprocessor:
         self.print_summary()
 
     def print_summary(self):
-        logger.info("\n" + "="*60)
+        logger.info("\n" + "=" * 60)
         logger.info("PREPROCESSING COMPLETED.")
-        logger.info("=" + "*60")
+        logger.info("=" * 60)
         logger.info(f"Output file: {self.hdf5_path}")
         logger.info(f"Segments processed: {self.stats['processed']}")
         logger.info(f"Segments skipped: {self.stats['skipped']}")
@@ -316,7 +308,8 @@ class GTZANPreprocessor:
             logger.info(f"Final X shape: {f['X_mfcc'].shape}")
             logger.info(f"Final y shape: {f['y_labels'].shape}")
             logger.info(f"Genres: {[m.decode() for m in f['mappings'][:]]}")
-        logger.info("="*60)
+        logger.info("=" * 60)
+
 
 def main():
     preprocessor = GTZANPreprocessor(
@@ -331,6 +324,6 @@ def main():
 
     preprocessor.process_dataset()
 
+
 if __name__ == "__main__":
     main()
-

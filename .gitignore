@@ -20,3 +20,4 @@ __pycache__/
 /.idea
 /grasp.docx
 /training-deneme.py
+/tf_gpu_env
